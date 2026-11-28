@@ -1,0 +1,30 @@
+# This repo holds only desired state for the clusters. Secrets never live here:
+# they come from AWS Secrets Manager through External Secrets.
+
+# --- Rendered or downloaded charts (from local `helm template` / `helm dependency build`) ---
+charts/
+*.tgz
+rendered/
+
+# --- Keys, certificates and kubeconfigs ---
+*.pem
+*.key
+*.p12
+*.pfx
+kubeconfig
+*.kubeconfig
+
+# --- Local env ---
+.env
+.env.*
+!.env.example
+
+# --- OS and editors ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*~
