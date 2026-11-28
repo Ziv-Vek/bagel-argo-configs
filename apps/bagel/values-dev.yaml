@@ -1,0 +1,32 @@
+global:
+  image:
+    tag: sha-6657d3f
+  ingress:
+    annotations:
+      alb.ingress.kubernetes.io/group.name: public
+      alb.ingress.kubernetes.io/load-balancer-name: bagel-dev-public
+
+web:
+  image:
+    repository: 998456865757.dkr.ecr.us-east-1.amazonaws.com/bagel/web
+  ingress:
+    enabled: true
+    hosts:
+      - dev.bagelangle.com
+
+api:
+  image:
+    repository: 998456865757.dkr.ecr.us-east-1.amazonaws.com/bagel/api
+  env:
+    APP_ENV: dev
+  externalSecret:
+    enabled: true
+    secretStore: aws-secrets-manager
+    refreshInterval: 1m
+    files:
+      - name: demo-secret
+        remoteKey: dev/bagel/demo-secret
+  ingress:
+    enabled: true
+    hosts:
+      - dev.bagelangle.com
