@@ -1,0 +1,15 @@
+# Store LF in Git and check out LF on every machine, whatever core.autocrlf says,
+# so scripts and configs copied into Linux images never get Windows line endings.
+* text=auto eol=lf
+
+# Binary files: never convert
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.webp  binary
+*.gif   binary
+*.ico   binary
+*.woff  binary
+*.woff2 binary
+*.tgz   binary
+*.zip   binary
