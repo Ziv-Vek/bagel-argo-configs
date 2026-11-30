@@ -8,7 +8,7 @@ What runs in each Kubernetes cluster of the Bagel Angle project, in the form Arg
 |---|---|
 | [`argo/`](argo/) | Each cluster's root Application. It points the cluster's ArgoCD at the cluster's folder in `argocd-apps/`. |
 | [`argocd-apps/dev/`](argocd-apps/dev/), [`argocd-apps/prod/`](argocd-apps/prod/) | One Application per thing that runs on that cluster. A cluster's root deploys every file in its folder. |
-| [`aws-load-balancer-controller/`](aws-load-balancer-controller/), [`external-secrets/`](external-secrets/), [`external-dns/`](external-dns/) | Each add-on's settings for its official Helm chart, shared by both clusters. `external-dns/<cluster>/` also holds the SecretStore and ExternalSecret that bring its Cloudflare token. |
+| [`aws-load-balancer-controller/`](aws-load-balancer-controller/), [`cert-manager/`](cert-manager/), [`external-secrets/`](external-secrets/), [`external-dns/`](external-dns/) | Each add-on's settings for its official Helm chart, shared by both clusters. `external-dns/<cluster>/` also holds the SecretStore and ExternalSecret that bring its Cloudflare token. |
 | [`namespaces/`](namespaces/) | Each app namespace with its guardrails: quota, default limits, network policies, RBAC, Pod Security level and SecretStore. |
 | [`bagel/`](bagel/) | The bagel app's values per environment: image tag, hostnames, replicas, the demo secret. They go on top of the chart's defaults in [bagel-helm-charts](https://github.com/Ziv-Vek/bagel-helm-charts). |
 
@@ -16,7 +16,7 @@ What runs where:
 
 | Cluster | Add-ons | Namespaces and apps |
 |---|---|---|
-| `bagel-dev` | AWS Load Balancer Controller, External Secrets, external-dns, metrics-server | `dev` (`bagel-dev`), `staging` (`bagel-staging`) |
+| `bagel-dev` | AWS Load Balancer Controller, cert-manager, External Secrets, external-dns, metrics-server | `dev` (`bagel-dev`), `staging` (`bagel-staging`) |
 | `bagel-prod` | The same | `production` (`bagel-production`) |
 
 ## Start a cluster
@@ -37,8 +37,8 @@ Sync waves order the root's Applications, lowest first. ArgoCD is set up to coun
 
 | Wave | Applications | Why this order |
 |---|---|---|
-| 1 | aws-load-balancer-controller, external-secrets, metrics-server | Controllers and their CRDs first |
-| 2 | `namespace-*` | They create SecretStores, which need External Secrets' CRDs |
+| 1 | cert-manager, external-secrets, metrics-server | Controllers and their CRDs first |
+| 2 | aws-load-balancer-controller, `namespace-*` | The controller's webhook certificate comes from cert-manager. The namespaces create SecretStores, which need External Secrets' CRDs. |
 | 3 | `bagel-*`, external-dns | The app needs its namespace, its SecretStore and the Load Balancer Controller. external-dns only needs External Secrets' CRDs, but nothing waits on DNS, so it goes last: a Cloudflare problem can't hold up the apps. |
 
 Every Application also retries a failed sync up to 10 times, waiting 10 seconds and doubling up to 5 minutes, about 30 minutes in all.
@@ -47,14 +47,15 @@ Every Application also retries a failed sync up to 10 times, waiting 10 seconds 
 
 | Add-on | Chart | Namespace | Notes |
 |---|---|---|---|
-| AWS Load Balancer Controller | `eks-charts/aws-load-balancer-controller` 3.7.0 | `kube-system` | Finds the VPC by its `Name` tag. Its AWS role comes through Pod Identity. The service mutator webhook is off: no Service of type LoadBalancer is used. |
+| AWS Load Balancer Controller | `eks-charts/aws-load-balancer-controller` 3.7.0 | `kube-system` | Finds the VPC by its `Name` tag. Its AWS role comes through Pod Identity. Its webhook certificate comes from cert-manager. The service mutator webhook is off: no Service of type LoadBalancer is used. |
+| cert-manager | `jetstack/cert-manager` v1.21.3 | `cert-manager` | Issues the Load Balancer Controller's webhook certificate and injects its CA into the webhook configurations. |
 | External Secrets | `external-secrets` 2.15.0 | `external-secrets` | Its own role can only assume per-environment reader roles; each SecretStore names one. |
 | external-dns | `external-dns` 1.24.0 | `external-dns` | See below. |
 | metrics-server | `metrics-server` 3.14.0 | `kube-system` | Feeds the HPAs. |
 
 The only per-cluster values are in each cluster's Applications: the cluster name and VPC tag for the controller, and external-dns's owner ID.
 
-**Webhook certificates:** the Load Balancer Controller's chart makes a new webhook certificate on every render, and External Secrets rotates its own. Their Applications ignore those fields (`ignoreDifferences` with `RespectIgnoreDifferences`), so ArgoCD doesn't flag them as changed or replace a working certificate.
+**Webhook certificates:** left to itself, the Load Balancer Controller's chart makes a new CA on every render, and ArgoCD renders more than once, so the certificate and the CA in the webhook configurations stopped matching on the first install. cert-manager now issues the certificate and injects the CA at runtime. External Secrets rotates its own certificates. Both Applications ignore the injected CA fields (`ignoreDifferences` with `RespectIgnoreDifferences`), so ArgoCD doesn't flag them as changed.
 
 **external-dns** keeps one DNS-only record per cluster, `origin-dev` or `origin-prod`, pointing at the cluster's ALB. The public names (`dev`, `staging`, the apex, `www`) belong to bagel-terraform and point at these.
 

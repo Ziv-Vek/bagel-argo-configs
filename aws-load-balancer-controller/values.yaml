@@ -4,3 +4,7 @@ serviceAccount:
   name: aws-load-balancer-controller
 
 enableServiceMutatorWebhook: false
+
+# The webhook certificate comes from cert-manager. The chart would otherwise make a new CA on every
+# render, and ArgoCD renders more than once.
+enableCertManager: true
