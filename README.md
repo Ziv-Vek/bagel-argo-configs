@@ -59,7 +59,7 @@ The only per-cluster values are in each cluster's Applications: the cluster name
 
 **external-dns** keeps one DNS-only record per cluster, `origin-dev` or `origin-prod`, pointing at the cluster's ALB. The public names (`dev`, `staging`, the apex, `www`) belong to bagel-terraform and point at these.
 
-- It reads only the `external-dns.alpha.kubernetes.io/hostname` annotation, which is on one Ingress per ALB (the web one), never the Ingress hosts, so it can't touch the public names.
+- It reads only the `external-dns.kubernetes.io/hostname` annotation, which is on one Ingress per ALB (the web one), never the Ingress hosts, so it can't touch the public names.
 - Its ownership TXT records have the `extdns-` prefix and the cluster as owner ID, so the two clusters never touch each other's records.
 - Policy `sync`: removing the Ingress removes the record.
 - Its Cloudflare token comes from Secrets Manager through External Secrets.

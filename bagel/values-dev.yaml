@@ -16,7 +16,7 @@ web:
     hosts:
       - dev.bagelangle.com
     annotations:
-      external-dns.alpha.kubernetes.io/hostname: origin-dev.bagelangle.com
+      external-dns.kubernetes.io/hostname: origin-dev.bagelangle.com
 
 api:
   image:

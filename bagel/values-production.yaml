@@ -21,7 +21,7 @@ web:
       - bagelangle.com
       - www.bagelangle.com
     annotations:
-      external-dns.alpha.kubernetes.io/hostname: origin-prod.bagelangle.com
+      external-dns.kubernetes.io/hostname: origin-prod.bagelangle.com
 
 api:
   image:
