@@ -20,4 +20,3 @@ extraArgs:
   - --zone-id-filter=9077040300278d5cfc79aca6863db23e
   - --ignore-ingress-rules-spec
   - --ignore-ingress-tls-spec
-  - --dry-run
