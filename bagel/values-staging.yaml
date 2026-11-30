@@ -5,7 +5,7 @@ global:
     annotations:
       alb.ingress.kubernetes.io/group.name: public
       alb.ingress.kubernetes.io/load-balancer-name: bagel-dev-public
-      alb.ingress.kubernetes.io/security-groups: bagel-dev-alb-public
+      alb.ingress.kubernetes.io/security-groups: bagel-dev-alb-allowlist
       alb.ingress.kubernetes.io/manage-backend-security-group-rules: "true"
 web:
   image:
