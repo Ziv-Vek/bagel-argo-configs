@@ -38,8 +38,8 @@ Sync waves order the root's Applications, lowest first. ArgoCD is set up to coun
 | Wave | Applications | Why this order |
 |---|---|---|
 | 1 | aws-load-balancer-controller, external-secrets, metrics-server | Controllers and their CRDs first |
-| 2 | external-dns, `namespace-*` | They create SecretStores and ExternalSecrets, which need External Secrets' CRDs |
-| 3 | `bagel-*` | The app needs its namespace, its SecretStore and the Load Balancer Controller |
+| 2 | `namespace-*` | They create SecretStores, which need External Secrets' CRDs |
+| 3 | `bagel-*`, external-dns | The app needs its namespace, its SecretStore and the Load Balancer Controller. external-dns only needs External Secrets' CRDs, but nothing waits on DNS, so it goes last: a Cloudflare problem can't hold up the apps. |
 
 Every Application also retries a failed sync up to 10 times, waiting 10 seconds and doubling up to 5 minutes, about 30 minutes in all.
 
