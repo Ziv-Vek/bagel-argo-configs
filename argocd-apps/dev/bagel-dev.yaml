@@ -1,0 +1,31 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: bagel-dev
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/Ziv-Vek/bagel-helm-charts.git
+      targetRevision: main
+      path: charts/bagel
+      helm:
+        releaseName: bagel
+        valueFiles:
+          - $values/bagel/values-dev.yaml
+    - repoURL: https://github.com/Ziv-Vek/bagel-argo-configs.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 10
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 5m
