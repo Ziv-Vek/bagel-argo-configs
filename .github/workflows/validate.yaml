@@ -1,0 +1,56 @@
+name: Validate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Lint and check the manifests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          path: argo-configs
+
+      - name: Check out bagel-helm-charts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: Ziv-Vek/bagel-helm-charts
+          ssh-key: ${{ secrets.HELM_CHARTS_DEPLOY_KEY }}
+          persist-credentials: false
+          path: bagel-helm-charts
+
+      - name: Lint the YAML
+        working-directory: argo-configs
+        run: pipx run yamllint==1.38.0 --strict .
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: v4.3.2
+
+      - name: Render the bagel app for each environment
+        run: |
+          mkdir renders
+          helm dependency build bagel-helm-charts/charts/bagel
+          for values in argo-configs/bagel/values-*.yaml; do
+            env_name="$(basename "$values" .yaml)"
+            env_name="${env_name#values-}"
+            helm template bagel bagel-helm-charts/charts/bagel -n "$env_name" -f "$values" > "renders/${env_name}.yaml"
+          done
+
+      - name: Check the manifests against their schemas
+        run: |
+          docker run --rm -v "$PWD:/work:ro" ghcr.io/yannh/kubeconform:v0.7.0 \
+            -strict -summary \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            -ignore-filename-pattern 'values' \
+            /work/argo-configs/argo /work/argo-configs/argocd-apps /work/argo-configs/namespaces \
+            /work/argo-configs/external-dns /work/renders

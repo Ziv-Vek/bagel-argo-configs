@@ -1,0 +1,42 @@
+global:
+  image:
+    tag: sha-529beec
+  ingress:
+    annotations:
+      alb.ingress.kubernetes.io/group.name: public
+      alb.ingress.kubernetes.io/load-balancer-name: bagel-dev-public
+      alb.ingress.kubernetes.io/security-groups: bagel-dev-alb-public
+      alb.ingress.kubernetes.io/manage-backend-security-group-rules: "true"
+
+web:
+  image:
+    repository: 998456865757.dkr.ecr.us-east-1.amazonaws.com/bagel/web
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 3
+  ingress:
+    enabled: true
+    hosts:
+      - staging.bagelangle.com
+
+api:
+  image:
+    repository: 998456865757.dkr.ecr.us-east-1.amazonaws.com/bagel/api
+  env:
+    APP_ENV: staging
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 3
+  externalSecret:
+    enabled: true
+    secretStore: aws-secrets-manager
+    refreshInterval: 1h
+    files:
+      - name: demo-secret
+        remoteKey: staging/bagel/demo-secret
+  ingress:
+    enabled: true
+    hosts:
+      - staging.bagelangle.com

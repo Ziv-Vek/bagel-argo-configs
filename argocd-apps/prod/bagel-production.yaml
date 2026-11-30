@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: bagel-production
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: default
+  sources:
+    - repoURL: git@github.com:Ziv-Vek/bagel-helm-charts.git
+      targetRevision: bagel-0.1.0
+      path: charts/bagel
+      helm:
+        releaseName: bagel
+        valueFiles:
+          - $values/bagel/values-production.yaml
+    - repoURL: git@github.com:Ziv-Vek/bagel-argo-configs.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: production
+  syncPolicy:
+    syncOptions:
+      - ApplyOutOfSyncOnly=true

@@ -6,7 +6,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/Ziv-Vek/bagel-argo-configs.git
+    repoURL: git@github.com:Ziv-Vek/bagel-argo-configs.git
     targetRevision: main
     path: argocd-apps/dev
   destination:

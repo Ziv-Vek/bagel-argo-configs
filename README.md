@@ -7,42 +7,111 @@ What runs in each Kubernetes cluster of the Bagel Angle project, in the form Arg
 | Folder | What it holds |
 |---|---|
 | [`argo/`](argo/) | Each cluster's root Application. It points the cluster's ArgoCD at the cluster's folder in `argocd-apps/`. |
-| [`argocd-apps/dev/`](argocd-apps/dev/) | One Application per thing that runs on the dev cluster. The dev root deploys every file in this folder. |
-| [`bagel/`](bagel/) | The bagel app's values per environment: image tag, hostnames, the demo secret. They go on top of the chart's defaults in [bagel-helm-charts](https://github.com/Ziv-Vek/bagel-helm-charts). |
+| [`argocd-apps/dev/`](argocd-apps/dev/), [`argocd-apps/prod/`](argocd-apps/prod/) | One Application per thing that runs on that cluster. A cluster's root deploys every file in its folder. |
+| [`aws-load-balancer-controller/`](aws-load-balancer-controller/), [`external-secrets/`](external-secrets/), [`external-dns/`](external-dns/) | Each add-on's settings for its official Helm chart, shared by both clusters. `external-dns/<cluster>/` also holds the SecretStore and ExternalSecret that bring its Cloudflare token. |
+| [`namespaces/`](namespaces/) | Each app namespace with its guardrails: quota, default limits, network policies, RBAC, Pod Security level and SecretStore. |
+| [`bagel/`](bagel/) | The bagel app's values per environment: image tag, hostnames, replicas, the demo secret. They go on top of the chart's defaults in [bagel-helm-charts](https://github.com/Ziv-Vek/bagel-helm-charts). |
+
+What runs where:
+
+| Cluster | Add-ons | Namespaces and apps |
+|---|---|---|
+| `bagel-dev` | AWS Load Balancer Controller, External Secrets, external-dns, metrics-server | `dev` (`bagel-dev`), `staging` (`bagel-staging`) |
+| `bagel-prod` | The same | `production` (`bagel-production`) |
 
 ## Start a cluster
 
 After [bagel-terraform](https://github.com/Ziv-Vek/bagel-terraform) has installed ArgoCD, apply the cluster's root once, with kubectl pointed at that cluster:
 
 ```sh
-kubectl apply -f argo/dev-root.yaml
+kubectl apply -f argo/dev-root.yaml      # argo/prod-root.yaml on the prod cluster
 ```
 
-From then on, ArgoCD deploys whatever is in `argocd-apps/dev/`. The root itself isn't in that folder, so a change to `argo/dev-root.yaml` is applied the same way again.
+From then on, ArgoCD deploys whatever is in the cluster's folder in `argocd-apps/`. The roots aren't in those folders, so a change to a root is applied the same way again.
+
+**Repository access:** the repos are private, so ArgoCD reads them over SSH (`git@github.com:...`) with a read-only deploy key per repo and cluster, which bagel-terraform creates. That's why the Applications use SSH URLs.
+
+## Order of a cluster's first sync
+
+Sync waves order the root's Applications, lowest first. ArgoCD is set up to count an Application as healthy only when everything it deployed is healthy, so each wave really waits for the one before.
+
+| Wave | Applications | Why this order |
+|---|---|---|
+| 1 | aws-load-balancer-controller, external-secrets, metrics-server | Controllers and their CRDs first |
+| 2 | external-dns, `namespace-*` | They create SecretStores and ExternalSecrets, which need External Secrets' CRDs |
+| 3 | `bagel-*` | The app needs its namespace, its SecretStore and the Load Balancer Controller |
+
+Every Application also retries a failed sync up to 10 times, waiting 10 seconds and doubling up to 5 minutes, about 30 minutes in all.
+
+## Add-ons
+
+| Add-on | Chart | Namespace | Notes |
+|---|---|---|---|
+| AWS Load Balancer Controller | `eks-charts/aws-load-balancer-controller` 3.7.0 | `kube-system` | Finds the VPC by its `Name` tag. Its AWS role comes through Pod Identity. The service mutator webhook is off: no Service of type LoadBalancer is used. |
+| External Secrets | `external-secrets` 2.15.0 | `external-secrets` | Its own role can only assume per-environment reader roles; each SecretStore names one. |
+| external-dns | `external-dns` 1.24.0 | `external-dns` | See below. |
+| metrics-server | `metrics-server` 3.14.0 | `kube-system` | Feeds the HPAs. |
+
+The only per-cluster values are in each cluster's Applications: the cluster name and VPC tag for the controller, and external-dns's owner ID.
+
+**Webhook certificates:** the Load Balancer Controller's chart makes a new webhook certificate on every render, and External Secrets rotates its own. Their Applications ignore those fields (`ignoreDifferences` with `RespectIgnoreDifferences`), so ArgoCD doesn't flag them as changed or replace a working certificate.
+
+**external-dns** keeps one DNS-only record per cluster, `origin-dev` or `origin-prod`, pointing at the cluster's ALB. The public names (`dev`, `staging`, the apex, `www`) belong to bagel-terraform and point at these.
+
+- It reads only the `external-dns.alpha.kubernetes.io/hostname` annotation, which is on one Ingress per ALB (the web one), never the Ingress hosts, so it can't touch the public names.
+- Its ownership TXT records have the `extdns-` prefix and the cluster as owner ID, so the two clusters never touch each other's records.
+- Policy `sync`: removing the Ingress removes the record.
+- Its Cloudflare token comes from Secrets Manager through External Secrets.
+
+## Namespaces
+
+| | `dev` | `staging` | `production` |
+|---|---|---|---|
+| Pod Security | `baseline` enforced, `restricted` as warnings | `restricted` enforced | `restricted` enforced |
+| ResourceQuota (requests CPU / requests memory / memory limits / pods) | 500m / 512Mi / 1Gi / 6 | 1 / 1Gi / 2Gi / 10 | 1500m / 2Gi / 4Gi / 20 |
+| LimitRange (per container) | Requests 50m CPU and 64Mi; memory limit 128Mi, unless set | same | same |
+| NetworkPolicies | Deny all; allow the ALB's subnets on 8080, DNS to CoreDNS, and `role: loadtest` pods on 8080 | same | Deny all; ALB subnets on 8080, DNS |
+| RBAC for the `bagel:developers` group | `view`, plus restart and scale Deployments | `view` | `view` |
+| SecretStore `aws-secrets-manager` | Reads `dev/*` only | `staging/*` only | `production/*` only |
+
+- **Quotas cap CPU requests, not CPU limits:** the pods have no CPU limit, so a CPU-limit quota would reject them.
+- **`view` can't read Secrets,** and nobody in the group can write Ingresses (dev and staging share one ALB), SecretStores (one could name another environment's role) or Secrets.
+- **The namespace label `elbv2.k8s.aws/pod-readiness-gate-inject: enabled`** makes a new pod count as ready only once the ALB sees it as healthy, so a rolling update never removes old pods before the ALB can use the new ones.
+- **Namespaces carry `Prune=false,Delete=false`:** deleting or renaming an Application can't delete a whole namespace.
 
 ## The bagel app
 
-[`argocd-apps/dev/bagel-dev.yaml`](argocd-apps/dev/bagel-dev.yaml) deploys the `bagel` chart from bagel-helm-charts into the `dev` namespace, with [`bagel/values-dev.yaml`](bagel/values-dev.yaml) on top.
+`argocd-apps/<cluster>/bagel-<env>.yaml` deploys the `bagel` chart from bagel-helm-charts into the environment's namespace, with `bagel/values-<env>.yaml` on top.
 
-- **Two sources:** the chart, and this repo as `ref: values`. That's how the chart, from one repo, gets a values file from another: `$values/bagel/values-dev.yaml`.
-- **Dev follows the chart's `main` branch,** so a chart change reaches dev first.
-- **The Helm release is named `bagel`,** so the objects are `bagel-web` and `bagel-api`.
+| | dev | staging | production |
+|---|---|---|---|
+| Chart | `main`, so chart changes reach dev first | Tag `bagel-0.1.0` | Tag `bagel-0.1.0` |
+| Hosts | `dev.bagelangle.com` | `staging.bagelangle.com` | `bagelangle.com`, `www.bagelangle.com` |
+| Replicas | 1 each | HPA 2–3 each | HPA 2–6 each |
+| ALB | `bagel-dev-public`, shared with staging | `bagel-dev-public` | `bagel-prod-public` |
+| Demo secret | `dev/bagel/demo-secret`, refreshed every minute | `staging/bagel/demo-secret`, hourly | `production/bagel/demo-secret`, hourly |
+| Sync | Automatic, prune, self-heal | Automatic, prune, self-heal | **Manual** |
 
-## Sync
+- **Two sources:** the chart, and this repo as `ref: values`. That's how the chart, from one repo, gets a values file from another.
+- **The image tag** is written by the bagel repo's CI: a push to `main` sets dev's tag, a `stag_*` tag sets staging's, and a `prod_*` tag sets production's. The same image moves through all three.
+- **The ALB** accepts only Cloudflare's addresses (its security group, `bagel-<cluster>-alb-public`, is named in the Ingress annotations). The controller opens the pods to the ALB (`manage-backend-security-group-rules`).
+- **The Helm release is named `bagel`,** so the objects are `bagel-web` and `bagel-api` in every environment.
 
-The root and `bagel-dev` sync automatically, delete what was removed from Git, and undo changes made outside Git (self-heal).
+## Checks
 
-`bagel-dev` also retries a failed sync up to 10 times, waiting 10 seconds and doubling up to 5 minutes, about 30 minutes in all. Something that isn't ready yet, such as the namespace or the External Secrets CRDs, delays the sync instead of failing it.
+CI ([`.github/workflows/validate.yaml`](.github/workflows/validate.yaml)) runs on every push and pull request:
 
-## Check locally
+- yamllint `--strict` on the whole repo;
+- the bagel chart rendered with each `values-<env>.yaml` (it reads bagel-helm-charts with a read-only deploy key);
+- kubeconform `-strict` on the Applications, the namespaces, the external-dns manifests and the renders, against Kubernetes' schemas and the CRD catalog.
 
-The Applications are checked against ArgoCD's schema with [kubeconform](https://github.com/yannh/kubeconform). `-strict` also fails on misspelled fields. From the repo root (PowerShell, or a macOS or Linux shell):
+The same check locally, from the repo root (PowerShell, or a macOS or Linux shell):
 
 ```sh
-docker run --rm -v "${PWD}:/repo:ro" ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary -schema-location default -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" /repo/argo /repo/argocd-apps
+docker run --rm -v "${PWD}:/repo:ro" ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary -ignore-filename-pattern values -schema-location default -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" /repo/argo /repo/argocd-apps /repo/namespaces /repo/external-dns
 ```
 
-To see what `bagel-dev` deploys, render the chart with the dev values. From a folder holding both repos:
+To see what an app Application deploys, render the chart. From a folder holding both repos:
 
 ```sh
 helm dependency build bagel-helm-charts/charts/bagel
@@ -53,6 +122,6 @@ helm template bagel bagel-helm-charts/charts/bagel -n dev -f bagel-argo-configs/
 
 | Repo | Role |
 |---|---|
-| [bagel](https://github.com/Ziv-Vek/bagel) | The app: the site, the API, their images and CI |
+| [bagel](https://github.com/Ziv-Vek/bagel) | The app: the site, the API, their images, CI and promotion |
 | [bagel-helm-charts](https://github.com/Ziv-Vek/bagel-helm-charts) | The Helm chart the bagel app is deployed from |
 | [bagel-terraform](https://github.com/Ziv-Vek/bagel-terraform) | The AWS and Cloudflare infrastructure, including the clusters and ArgoCD |

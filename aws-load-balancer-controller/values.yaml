@@ -1,0 +1,6 @@
+region: us-east-1
+
+serviceAccount:
+  name: aws-load-balancer-controller
+
+enableServiceMutatorWebhook: false

@@ -1,0 +1,23 @@
+provider:
+  name: cloudflare
+
+env:
+  - name: CF_API_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: cloudflare-token
+        key: token
+
+sources:
+  - ingress
+policy: sync
+registry: txt
+txtPrefix: extdns-
+domainFilters:
+  - bagelangle.com
+
+extraArgs:
+  - --zone-id-filter=9077040300278d5cfc79aca6863db23e
+  - --ignore-ingress-rules-spec
+  - --ignore-ingress-tls-spec
+  - --dry-run
