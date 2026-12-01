@@ -9,7 +9,7 @@ spec:
   project: default
   sources:
     - repoURL: git@github.com:Ziv-Vek/bagel-helm-charts.git
-      targetRevision: bagel-0.1.0
+      targetRevision: bagel-0.2.0
       path: charts/bagel
       helm:
         releaseName: bagel

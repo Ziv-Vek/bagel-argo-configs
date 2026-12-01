@@ -10,6 +10,13 @@ global:
 web:
   image:
     repository: 998456865757.dkr.ecr.us-east-1.amazonaws.com/bagel/web
+  # The load test's sizing, as in staging and production (docs/load-test.md in the bagel repo). One replica, no HPA.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 32Mi
   ingress:
     enabled: true
     hosts:
@@ -21,6 +28,13 @@ api:
     repository: 998456865757.dkr.ecr.us-east-1.amazonaws.com/bagel/api
   env:
     APP_ENV: dev
+  # The load test's sizing, as in staging and production (docs/load-test.md in the bagel repo). One replica, no HPA.
+  resources:
+    requests:
+      cpu: 30m
+      memory: 72Mi
+    limits:
+      memory: 72Mi
   externalSecret:
     enabled: true
     secretStore: aws-secrets-manager
