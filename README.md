@@ -57,7 +57,7 @@ The only per-cluster values are in each cluster's Applications: the cluster name
 
 **Webhook certificates:** left to itself, the Load Balancer Controller's chart makes a new CA on every render, and ArgoCD renders more than once, so the certificate and the CA in the webhook configurations stopped matching on the first install. cert-manager now issues the certificate and injects the CA at runtime. External Secrets rotates its own certificates. Both Applications ignore the injected CA fields (`ignoreDifferences` with `RespectIgnoreDifferences`), so ArgoCD doesn't flag them as changed.
 
-**external-dns** keeps one DNS-only record per cluster, `origin-dev` or `origin-prod`, pointing at the cluster's ALB. The names people use (`dev`, `staging`, the apex, `www`) belong to bagel-terraform and point at these.
+**external-dns** keeps one DNS-only record per public ALB, `origin-dev`, `origin-staging` or `origin-prod`, pointing at it (plus `argocd-dev` and `argocd-prod` for the internal ones). The names people use (`dev`, `staging`, the apex, `www`) belong to bagel-terraform and point at these.
 
 - It reads only the `external-dns.kubernetes.io/hostname` annotation, which is on one Ingress per ALB (the web one), never the Ingress hosts, so it can't touch the public names.
 - Its ownership TXT records have the `extdns-` prefix and the cluster as owner ID, so the two clusters never touch each other's records.
@@ -76,7 +76,7 @@ The only per-cluster values are in each cluster's Applications: the cluster name
 | SecretStore `aws-secrets-manager` | Reads `dev/*` only | `staging/*` only | `production/*` only |
 
 - **Quotas cap CPU requests, not CPU limits:** the pods have no CPU limit, so a CPU-limit quota would reject them.
-- **`view` can't read Secrets,** and nobody in the group can write Ingresses (dev and staging share one ALB), SecretStores (one could name another environment's role) or Secrets.
+- **`view` can't read Secrets,** and nobody in the group can write Ingresses (an Ingress can add rules to an ALB), SecretStores (one could name another environment's role) or Secrets.
 - **The namespace label `elbv2.k8s.aws/pod-readiness-gate-inject: enabled`** makes a new pod count as ready only once the ALB sees it as healthy, so a rolling update never removes old pods before the ALB can use the new ones.
 - **Namespaces carry `Prune=false,Delete=false`:** deleting or renaming an Application can't delete a whole namespace.
 
@@ -89,14 +89,16 @@ The only per-cluster values are in each cluster's Applications: the cluster name
 | Chart | `main`, so chart changes reach dev first | Tag `bagel-0.1.0` | Tag `bagel-0.1.0` |
 | Hosts | `dev.bagelangle.com` | `staging.bagelangle.com` | `bagelangle.com`, `www.bagelangle.com` |
 | Replicas | 1 each | HPA 2–3 each | HPA 2–6 each |
-| ALB | `bagel-dev-public`, shared with staging | `bagel-dev-public` | `bagel-prod-public` |
-| Who can reach it | Allowlisted addresses only (`bagel-dev-alb-allowlist`) | Allowlisted addresses only | Everyone, through Cloudflare only (`bagel-prod-alb-public`) |
+| ALB | `bagel-dev-public` | `bagel-staging-public` | `bagel-prod-public` |
+| Path | Visitor → ALB | Visitor → Cloudflare → ALB, like production | Visitor → Cloudflare → ALB |
+| Who can reach it | Allowlisted addresses only (`bagel-dev-alb-allowlist`) | The team only: Cloudflare blocks every other address | Everyone |
 | Demo secret | `dev/bagel/demo-secret`, refreshed every minute | `staging/bagel/demo-secret`, hourly | `production/bagel/demo-secret`, hourly |
 | Sync | Automatic, prune, self-heal | Automatic, prune, self-heal | **Manual** |
 
 - **Two sources:** the chart, and this repo as `ref: values`. That's how the chart, from one repo, gets a values file from another.
 - **The image tag** is written by the bagel repo's CI: a push to `main` sets dev's tag, a `stag_*` tag sets staging's, and a `prod_*` tag sets production's. The same image moves through all three.
-- **dev and staging aren't public:** their ALB's security group, named in the Ingress annotations, admits only the team's allowlisted addresses (set in bagel-terraform), and their names are DNS-only. Production's ALB admits only Cloudflare. In both cases the controller opens the pods to the ALB (`manage-backend-security-group-rules`).
+- **dev and staging aren't public,** each in its own way. dev's ALB security group admits only the team's allowlisted addresses (set in bagel-terraform), and its name is DNS-only. Staging is served exactly like production, through Cloudflare, so it's tested the way production is served; a Cloudflare WAF rule blocks it for anyone outside the team's addresses.
+- **Proxied ALBs only take traffic through our Cloudflare zone:** staging's and production's security groups admit only Cloudflare's addresses, and the web ACL named in their Ingresses (`wafv2-acl-arn`) blocks any request without the secret header our zone adds (both set in bagel-terraform). In every case the controller opens the pods to the ALB (`manage-backend-security-group-rules`).
 - **The Helm release is named `bagel`,** so the objects are `bagel-web` and `bagel-api` in every environment.
 
 ## Checks
