@@ -1,6 +1,6 @@
 global:
   image:
-    tag: sha-c668577
+    tag: sha-cdd6d43
   ingress:
     annotations:
       # Its own ALB, set up like production's: Cloudflare-only security group, and the web ACL that admits
@@ -17,15 +17,15 @@ web:
   # it sustained at least 4000 requests/s.
   resources:
     requests:
-      cpu: 10m  # steady 4m + 25% is 5m, inside the samples' noise (1-4m), so 10m: the smallest request we set
-      memory: 32Mi  # peak 5Mi x 1.5 is 8Mi, but nginx starts a worker per node CPU, so its memory follows the node size
+      cpu: 10m # steady 4m + 25% is 5m, inside the samples' noise (1-4m), so 10m: the smallest request we set
+      memory: 32Mi # peak 5Mi x 1.5 is 8Mi, but nginx starts a worker per node CPU, so its memory follows the node size
     limits:
-      memory: 32Mi  # = the request
+      memory: 32Mi # = the request
   autoscaling:
     enabled: true
-    minReplicas: 2  # availability, not load: one pod can go (node, zone, rollout) and the site stays up
-    maxReplicas: 3  # staging's quota; it shares the dev cluster
-    targetCPUAverageValue: 260m  # a pod at 2800 requests/s (70% of the 4000 it sustained); 2000 -> 185m, 3000 -> 275m
+    minReplicas: 2 # availability, not load: one pod can go (node, zone, rollout) and the site stays up
+    maxReplicas: 3 # staging's quota; it shares the dev cluster
+    targetCPUAverageValue: 260m # a pod at 2800 requests/s (70% of the 4000 it sustained); 2000 -> 185m, 3000 -> 275m
   ingress:
     enabled: true
     hosts:
@@ -41,15 +41,15 @@ api:
   # sustained 1000 requests/s at 765m and peaked at 47Mi.
   resources:
     requests:
-      cpu: 30m  # steady 23m + 25%
-      memory: 72Mi  # peak 47Mi x 1.5
+      cpu: 30m # steady 23m + 25%
+      memory: 72Mi # peak 47Mi x 1.5
     limits:
-      memory: 72Mi  # = the request
+      memory: 72Mi # = the request
   autoscaling:
     enabled: true
-    minReplicas: 2  # availability, not load: one pod can go (node, zone, rollout) and the API stays up
-    maxReplicas: 3  # staging's quota; it shares the dev cluster
-    targetCPUAverageValue: 540m  # a pod at 700 requests/s (70% of the 1000 it sustained); 500 -> 380m, 1000 -> 765m
+    minReplicas: 2 # availability, not load: one pod can go (node, zone, rollout) and the API stays up
+    maxReplicas: 3 # staging's quota; it shares the dev cluster
+    targetCPUAverageValue: 540m # a pod at 700 requests/s (70% of the 1000 it sustained); 500 -> 380m, 1000 -> 765m
   externalSecret:
     enabled: true
     secretStore: aws-secrets-manager
