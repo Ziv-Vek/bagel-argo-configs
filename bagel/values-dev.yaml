@@ -1,6 +1,6 @@
 global:
   image:
-    tag: sha-ca11b2f
+    tag: sha-0f41638
   ingress:
     annotations:
       alb.ingress.kubernetes.io/group.name: public
