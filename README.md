@@ -86,9 +86,11 @@ The only per-cluster values are in each cluster's Applications: the cluster name
 
 | | dev | staging | production |
 |---|---|---|---|
-| Chart | `main`, so chart changes reach dev first | Tag `bagel-0.1.0` | Tag `bagel-0.1.0` |
+| Chart | `main`, so chart changes reach dev first | Tag `bagel-0.2.0` | Tag `bagel-0.2.0` |
 | Hosts | `dev.bagelangle.com` | `staging.bagelangle.com` | `bagelangle.com`, `www.bagelangle.com` |
 | Replicas | 1 each | HPA 2–3 each | HPA 2–6 each |
+| Resources | From the [load test](https://github.com/Ziv-Vek/bagel/blob/main/docs/load-test.md): API 30m CPU and 72Mi, web 10m and 32Mi | The same | The same |
+| Scale out at | — | API 540m per pod (about 700 requests/s), web 260m | The same |
 | ALB | `bagel-dev-public` | `bagel-staging-public` | `bagel-prod-public` |
 | Path | Visitor → ALB | Visitor → Cloudflare → ALB, like production | Visitor → Cloudflare → ALB |
 | Who can reach it | Allowlisted addresses only (`bagel-dev-alb-allowlist`) | The team only: Cloudflare blocks every other address | Everyone |
@@ -106,7 +108,7 @@ The only per-cluster values are in each cluster's Applications: the cluster name
 CI ([`.github/workflows/validate.yaml`](.github/workflows/validate.yaml)) runs on every push and pull request:
 
 - yamllint `--strict` on the whole repo;
-- the bagel chart rendered with each `values-<env>.yaml` (it reads bagel-helm-charts with a read-only deploy key);
+- the bagel chart rendered with each `values-<env>.yaml` (it reads bagel-helm-charts with a read-only deploy key, the `HELM_CHARTS_DEPLOY_KEY` secret);
 - kubeconform `-strict` on the Applications, the namespaces, the external-dns manifests and the renders, against Kubernetes' schemas and the CRD catalog.
 
 The same check locally, from the repo root (PowerShell, or a macOS or Linux shell):
@@ -128,4 +130,4 @@ helm template bagel bagel-helm-charts/charts/bagel -n dev -f bagel-argo-configs/
 |---|---|
 | [bagel](https://github.com/Ziv-Vek/bagel) | The app: the site, the API, their images, CI and promotion |
 | [bagel-helm-charts](https://github.com/Ziv-Vek/bagel-helm-charts) | The Helm chart the bagel app is deployed from |
-| [bagel-terraform](https://github.com/Ziv-Vek/bagel-terraform) | The AWS and Cloudflare infrastructure, including the clusters and ArgoCD |
+| [bagel-terraform](https://github.com/Ziv-Vek/bagel-terraform) | The AWS and Cloudflare infrastructure, including the clusters and ArgoCD, and the main README for the whole project |
